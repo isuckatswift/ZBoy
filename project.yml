@@ -1,0 +1,29 @@
+name: ZBoy
+options:
+  bundleIdPrefix: com.isuckatswift
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  ZBoy:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources/ZBoy
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.isuckatswift.ZBoy
+        PRODUCT_NAME: ZBoy
+        INFOPLIST_KEY_CFBundleDisplayName: ZBoy
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+        SUPPORTS_MACCATALYST: NO
+    scheme:
+      gatherCoverageData: false
