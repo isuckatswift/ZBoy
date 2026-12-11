@@ -27,3 +27,17 @@ targets:
         SUPPORTS_MACCATALYST: NO
     scheme:
       gatherCoverageData: false
+      testTargets:
+        - ZBoyTests
+  ZBoyTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/ZBoyTests
+    dependencies:
+      - target: ZBoy
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.isuckatswift.ZBoyTests
+        GENERATE_INFOPLIST_FILE: YES
+        IPHONEOS_DEPLOYMENT_TARGET: "17.0"

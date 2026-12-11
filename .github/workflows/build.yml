@@ -11,7 +11,7 @@ permissions:
   contents: read
 jobs:
   build:
-    name: Build iOS Application
+    name: Build and Test iOS Application
     runs-on: macos-15
     steps:
       - name: Checkout repository
@@ -37,3 +37,12 @@ jobs:
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             build
+      - name: Run ZBoy unit tests
+        run: |
+          xcodebuild \
+            -project ZBoy.xcodeproj \
+            -scheme ZBoy \
+            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            test

@@ -1,15 +1,20 @@
 # ZBoy
 
-ZBoy is an independent Game Boy emulator project for iPhone and iPad. This repository currently establishes the native iOS application foundation; emulation is not implemented yet, and the app does not run games.
+ZBoy is an independent Game Boy emulator project for iPhone and iPad. Cartridge import, cartridge header parsing, and cartridge metadata validation are implemented. Mapper execution and CPU execution are not implemented, so games cannot run yet.
 
 ## Project status
 
-**Current stage:** Foundation
+**Current stage:** Cartridge loading and validation
 
 - **Platforms:** iOS and iPadOS
 - **Language:** Swift
 - **UI framework:** SwiftUI
 - **Build system:** XcodeGen and GitHub Actions
+- **Cartridge import:** Implemented for user-provided `.gb` and `.gbc` files
+- **Header parsing and metadata validation:** Implemented
+- **Mapper and CPU execution:** Not implemented; games cannot run yet
+
+ROM files are not included. Import a legally obtained ROM from the Files app to inspect its cartridge metadata; loading a ROM does not run it.
 
 ## Roadmap
 
@@ -23,6 +28,6 @@ ZBoy is an independent Game Boy emulator project for iPhone and iPad. This repos
 8. Integration and testing
 9. IPA distribution
 
-## Build
+## Build and tests
 
-Generate the Xcode project with XcodeGen, then build the `ZBoy` scheme for an iOS Simulator using Xcode. The GitHub Actions workflow performs this unsigned simulator build on pushes and pull requests targeting `main`, and can also be started manually.
+Generate the Xcode project with XcodeGen, then build or test the `ZBoy` scheme for an iOS Simulator using Xcode. GitHub Actions generates the project, builds the unsigned simulator app, and runs the unit tests on pushes and pull requests targeting `main`; the workflow can also be started manually.
