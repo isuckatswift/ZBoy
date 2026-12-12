@@ -290,6 +290,108 @@ final class LR35902CPUTests: XCTestCase {
         }
     }
 
+    func testRegisterALUOpcodeGroupsProduceExpectedResultsAndFlags() throws {
+        let cases: [
+            (
+                name: String,
+                opcode: UInt8,
+                a: UInt8,
+                b: UInt8,
+                f: UInt8,
+                expectedA: UInt8,
+                expectedF: UInt8
+            )
+        ] = [
+            ("ADD", 0x80, 0x0F, 0x01, 0x00, 0x10, 0x20),
+            ("ADC", 0x88, 0xFF, 0x00, 0x10, 0x00, 0xB0),
+            ("SUB", 0x90, 0x10, 0x01, 0x00, 0x0F, 0x60),
+            ("SBC", 0x98, 0x10, 0x00, 0x10, 0x0F, 0x60),
+            ("AND", 0xA0, 0xF0, 0x0F, 0x00, 0x00, 0xA0),
+            ("XOR", 0xA8, 0xF0, 0xF0, 0x00, 0x00, 0x80),
+            ("OR",  0xB0, 0x80, 0x01, 0x00, 0x81, 0x00),
+            ("CP",  0xB8, 0x10, 0x10, 0x00, 0x10, 0xC0)
+        ]
+        for test in cases {
+            var bus = makeBus(program: [test.opcode])
+            var cpu = makeCPU(
+                registers: CPURegisters(
+                    a: test.a,
+                    f: test.f,
+                    b: test.b
+                )
+            )
+            XCTAssertEqual(
+                try cpu.step(bus: &bus),
+                1,
+                "\(test.name): incorrect machine cycles"
+            )
+            XCTAssertEqual(
+                cpu.registers.a,
+                test.expectedA,
+                "\(test.name): incorrect accumulator result"
+            )
+            XCTAssertEqual(
+                cpu.registers.f,
+                test.expectedF,
+                "\(test.name): incorrect flags"
+            )
+            XCTAssertEqual(
+                cpu.registers.pc,
+                0x0101,
+                "\(test.name): incorrect program counter"
+            )
+        }
+    }
+
+    func testCBRotateAndShiftRegisterOperations() throws {
+        let cases: [
+            (
+                name: String,
+                opcode: UInt8,
+                initialB: UInt8,
+                initialFlags: UInt8,
+                expectedB: UInt8,
+                expectedFlags: UInt8
+            )
+        ] = [
+            ("RL B",   0x10, 0x80, 0x10, 0x01, 0x10),
+            ("RR B",   0x18, 0x01, 0x10, 0x80, 0x10),
+            ("SLA B",  0x20, 0x80, 0x00, 0x00, 0x90),
+            ("SRA B",  0x28, 0x81, 0x00, 0xC0, 0x10),
+            ("SWAP B", 0x30, 0xF0, 0x00, 0x0F, 0x00),
+            ("SRL B",  0x38, 0x01, 0x00, 0x00, 0x90)
+        ]
+        for test in cases {
+            var bus = makeBus(program: [0xCB, test.opcode])
+            var cpu = makeCPU(
+                registers: CPURegisters(
+                    b: test.initialB,
+                    f: test.initialFlags
+                )
+            )
+            XCTAssertEqual(
+                try cpu.step(bus: &bus),
+                2,
+                "\(test.name): incorrect machine cycles"
+            )
+            XCTAssertEqual(
+                cpu.registers.b,
+                test.expectedB,
+                "\(test.name): incorrect register result"
+            )
+            XCTAssertEqual(
+                cpu.registers.f,
+                test.expectedFlags,
+                "\(test.name): incorrect flags"
+            )
+            XCTAssertEqual(
+                cpu.registers.pc,
+                0x0102,
+                "\(test.name): incorrect program counter"
+            )
+        }
+    }
+
     private func makeCPU(registers: CPURegisters = CPURegisters()) -> LR35902CPU {
         LR35902CPU(registers: registers)
     }
