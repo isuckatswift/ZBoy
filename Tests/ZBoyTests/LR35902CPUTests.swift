@@ -392,6 +392,144 @@ final class LR35902CPUTests: XCTestCase {
         }
     }
 
+    func testImmediateALUOpcodeGroupsProduceExpectedResultsAndFlags() throws {
+        let cases: [
+            (
+                name: String,
+                opcode: UInt8,
+                a: UInt8,
+                f: UInt8,
+                immediate: UInt8,
+                expectedA: UInt8,
+                expectedF: UInt8
+            )
+        ] = [
+            ("ADD d8", 0xC6, 0x0F, 0x00, 0x01, 0x10, 0x20),
+            ("ADC d8", 0xCE, 0xFF, 0x10, 0x00, 0x00, 0xB0),
+            ("SUB d8", 0xD6, 0x10, 0x00, 0x01, 0x0F, 0x60),
+            ("SBC d8", 0xDE, 0x10, 0x10, 0x00, 0x0F, 0x60),
+            ("AND d8", 0xE6, 0xF0, 0x00, 0x0F, 0x00, 0xA0),
+            ("XOR d8", 0xEE, 0xF0, 0x00, 0xF0, 0x00, 0x80),
+            ("OR d8",  0xF6, 0x80, 0x00, 0x01, 0x81, 0x00),
+            ("CP d8",  0xFE, 0x10, 0x00, 0x10, 0x10, 0xC0)
+        ]
+        for test in cases {
+            var bus = makeBus(program: [test.opcode, test.immediate])
+            var cpu = makeCPU(
+                registers: CPURegisters(a: test.a, f: test.f)
+            )
+            XCTAssertEqual(
+                try cpu.step(bus: &bus),
+                2,
+                "\(test.name): incorrect machine cycles"
+            )
+            XCTAssertEqual(cpu.registers.a, test.expectedA, "\(test.name): incorrect A")
+            XCTAssertEqual(cpu.registers.f, test.expectedF, "\(test.name): incorrect flags")
+            XCTAssertEqual(cpu.registers.pc, 0x0102, "\(test.name): incorrect PC")
+        }
+    }
+
+    func testSixteenBitImmediateLoadsAndPairIncrementDecrement() throws {
+        var bus = makeBus(program: [
+            0x01, 0x34, 0x12,
+            0x11, 0x78, 0x56,
+            0x21, 0xBC, 0x9A,
+            0x31, 0x00, 0xD0,
+            0x03,
+            0x1B,
+            0x23,
+            0x3B
+        ])
+        var cpu = makeCPU()
+        XCTAssertEqual(try cpu.step(bus: &bus), 3)
+        XCTAssertEqual(cpu.registers.bc, 0x1234)
+        XCTAssertEqual(try cpu.step(bus: &bus), 3)
+        XCTAssertEqual(cpu.registers.de, 0x5678)
+        XCTAssertEqual(try cpu.step(bus: &bus), 3)
+        XCTAssertEqual(cpu.registers.hl, 0x9ABC)
+        XCTAssertEqual(try cpu.step(bus: &bus), 3)
+        XCTAssertEqual(cpu.registers.sp, 0xD000)
+        let flagsBeforePairOperations = cpu.registers.f
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.bc, 0x1235)
+        XCTAssertEqual(cpu.registers.f, flagsBeforePairOperations)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.de, 0x5677)
+        XCTAssertEqual(cpu.registers.f, flagsBeforePairOperations)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.hl, 0x9ABD)
+        XCTAssertEqual(cpu.registers.f, flagsBeforePairOperations)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.sp, 0xCFFF)
+        XCTAssertEqual(cpu.registers.f, flagsBeforePairOperations)
+    }
+
+    func testAccumulatorRotateInstructionsProduceExpectedResultsAndFlags() throws {
+        let cases: [
+            (
+                name: String,
+                opcode: UInt8,
+                initialA: UInt8,
+                initialFlags: UInt8,
+                expectedA: UInt8,
+                expectedFlags: UInt8
+            )
+        ] = [
+            ("RLCA", 0x07, 0x80, 0x00, 0x01, 0x10),
+            ("RRCA", 0x0F, 0x01, 0x00, 0x80, 0x10),
+            ("RLA",  0x17, 0x80, 0x10, 0x01, 0x10),
+            ("RRA",  0x1F, 0x01, 0x10, 0x80, 0x10)
+        ]
+        for test in cases {
+            var bus = makeBus(program: [test.opcode])
+            var cpu = makeCPU(
+                registers: CPURegisters(a: test.initialA, f: test.initialFlags)
+            )
+            XCTAssertEqual(
+                try cpu.step(bus: &bus),
+                1,
+                "\(test.name): incorrect machine cycles"
+            )
+            XCTAssertEqual(cpu.registers.a, test.expectedA, "\(test.name): incorrect A")
+            XCTAssertEqual(cpu.registers.f, test.expectedFlags, "\(test.name): incorrect flags")
+            XCTAssertEqual(cpu.registers.pc, 0x0101, "\(test.name): incorrect PC")
+        }
+    }
+
+    func testHighMemoryAndAbsoluteAddressTransfers() throws {
+        var bus = makeBus(program: [
+            0xE0, 0x42,
+            0xE2,
+            0xEA, 0x00, 0xC0,
+            0xF0, 0x42,
+            0xF2,
+            0xFA, 0x00, 0xC0
+        ])
+        var cpu = makeCPU(
+            registers: CPURegisters(
+                a: 0x5A,
+                c: 0x43,
+                sp: 0xD000
+            )
+        )
+        XCTAssertEqual(try cpu.step(bus: &bus), 3)
+        XCTAssertEqual(bus.readByte(at: 0xFF42), 0x5A)
+        cpu.registers.a = 0xA5
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(bus.readByte(at: 0xFF43), 0xA5)
+        cpu.registers.a = 0x3C
+        XCTAssertEqual(try cpu.step(bus: &bus), 4)
+        XCTAssertEqual(bus.readByte(at: 0xC000), 0x3C)
+        cpu.registers.a = 0
+        XCTAssertEqual(try cpu.step(bus: &bus), 3)
+        XCTAssertEqual(cpu.registers.a, 0x5A)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.a, 0xA5)
+        XCTAssertEqual(try cpu.step(bus: &bus), 4)
+        XCTAssertEqual(cpu.registers.a, 0x3C)
+        XCTAssertEqual(cpu.registers.pc, 0x010B)
+    }
+
     private func makeCPU(registers: CPURegisters = CPURegisters()) -> LR35902CPU {
         LR35902CPU(registers: registers)
     }
