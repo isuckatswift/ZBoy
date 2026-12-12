@@ -45,11 +45,10 @@ final class LR35902CPUTests: XCTestCase {
         XCTAssertTrue(cpu.registers.flag(.carry))
         XCTAssertEqual(try cpu.step(bus: &bus), 1)
         XCTAssertEqual(cpu.registers.a, 0x0F)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
         XCTAssertEqual(cpu.registers.bc, 1)
         XCTAssertEqual(try cpu.step(bus: &bus), 2)
-        XCTAssertEqual(cpu.registers.bc, 2)
-        XCTAssertEqual(try cpu.step(bus: &bus), 2)
-        XCTAssertEqual(cpu.registers.hl, 3)
+        XCTAssertEqual(cpu.registers.hl, 2)
     }
 
     func testLogicalAndCompareInstructions() throws {
@@ -112,7 +111,8 @@ final class LR35902CPUTests: XCTestCase {
 
     func testCBRotateShiftBitResetAndSet() throws {
         var bus = makeBus(program: [0xCB, 0x00, 0xCB, 0x46, 0xCB, 0xC6, 0xCB, 0x86])
-        var cpu = makeCPU(registers: CPURegisters(f: 0, b: 0x81))
+        bus.writeByte(0x00, at: 0xC000)
+        var cpu = makeCPU(registers: CPURegisters(f: 0, b: 0x81, h: 0xC0, l: 0x00))
 
         XCTAssertEqual(try cpu.step(bus: &bus), 2)
         XCTAssertEqual(cpu.registers.b, 0x03)
@@ -120,10 +120,62 @@ final class LR35902CPUTests: XCTestCase {
         XCTAssertEqual(try cpu.step(bus: &bus), 3)
         XCTAssertTrue(cpu.registers.flag(.zero))
         XCTAssertTrue(cpu.registers.flag(.halfCarry))
+        XCTAssertFalse(cpu.registers.flag(.subtract))
+        XCTAssertTrue(cpu.registers.flag(.carry))
         XCTAssertEqual(try cpu.step(bus: &bus), 4)
+        XCTAssertEqual(bus.readByte(at: 0xC000), 0x01)
         XCTAssertEqual(cpu.registers.b, 0x03)
         XCTAssertEqual(try cpu.step(bus: &bus), 4)
-        XCTAssertEqual(cpu.registers.b, 0x02)
+        XCTAssertEqual(bus.readByte(at: 0xC000), 0x00)
+        XCTAssertEqual(cpu.registers.b, 0x03)
+    }
+
+    func testIndirectMemoryTransfersAndHLPostIncrementDecrement() throws {
+        var bus = makeBus(program: [0x02, 0x0A, 0x22, 0x3A])
+        bus.writeByte(0x77, at: 0xC021)
+        var cpu = makeCPU(registers: CPURegisters(a: 0x5A, b: 0xC0, c: 0x10, h: 0xC0, l: 0x20))
+
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(bus.readByte(at: 0xC010), 0x5A)
+        bus.writeByte(0xA5, at: 0xC010)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.a, 0xA5)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(bus.readByte(at: 0xC020), 0xA5)
+        XCTAssertEqual(cpu.registers.hl, 0xC021)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.a, 0x77)
+        XCTAssertEqual(cpu.registers.hl, 0xC020)
+    }
+
+    func testConditionalCallReturnAndRestartChangeStackAndProgramCounter() throws {
+        var bus = makeBus(program: [0xC4, 0x08, 0x01, 0xC0, 0xFF, 0x00, 0x00, 0x00, 0xC9])
+        var cpu = makeCPU(registers: CPURegisters(f: 0x80, sp: 0xD000))
+
+        XCTAssertEqual(try cpu.step(bus: &bus), 3)
+        XCTAssertEqual(cpu.registers.pc, 0x0103)
+        XCTAssertEqual(cpu.registers.sp, 0xD000)
+        cpu.registers.pc = 0x0100
+        cpu.registers.f = 0
+        XCTAssertEqual(try cpu.step(bus: &bus), 6)
+        XCTAssertEqual(cpu.registers.pc, 0x0108)
+        XCTAssertEqual(cpu.registers.sp, 0xCFFE)
+        XCTAssertEqual(bus.readWord(at: 0xCFFE), 0x0103)
+        XCTAssertEqual(try cpu.step(bus: &bus), 4)
+        XCTAssertEqual(cpu.registers.pc, 0x0103)
+        XCTAssertEqual(cpu.registers.sp, 0xD000)
+
+        bus.writeWord(0x1234, at: 0xD000)
+        XCTAssertEqual(try cpu.step(bus: &bus), 5)
+        XCTAssertEqual(cpu.registers.pc, 0x1234)
+        XCTAssertEqual(cpu.registers.sp, 0xD002)
+
+        var rstBus = makeBus(program: [0xFF])
+        var rstCPU = makeCPU(registers: CPURegisters(sp: 0xD000))
+        XCTAssertEqual(try rstCPU.step(bus: &rstBus), 4)
+        XCTAssertEqual(rstCPU.registers.pc, 0x0038)
+        XCTAssertEqual(rstCPU.registers.sp, 0xCFFE)
+        XCTAssertEqual(rstBus.readWord(at: 0xCFFE), 0x0101)
     }
 
     func testDecimalAdjustComplementAndCarryControl() throws {
@@ -162,6 +214,23 @@ final class LR35902CPUTests: XCTestCase {
         XCTAssertEqual(try cpu.step(bus: &bus), 5)
         XCTAssertEqual(cpu.registers.pc, 0x0040)
         XCTAssertFalse(cpu.interruptMasterEnable)
+    }
+
+    func testSTOPEntersStoppedStateAndWakesForPendingInterrupt() throws {
+        var bus = makeBus(program: [0x10, 0x00, 0x00])
+        var cpu = makeCPU()
+
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertTrue(cpu.isStopped)
+        XCTAssertEqual(cpu.registers.pc, 0x0102)
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertEqual(cpu.registers.pc, 0x0102)
+
+        bus.writeByte(1, at: 0xFFFF)
+        bus.writeByte(1, at: 0xFF0F)
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertFalse(cpu.isStopped)
+        XCTAssertEqual(cpu.registers.pc, 0x0103)
     }
 
     func testHaltBugSuppressesOnlyTheNextOpcodeFetchIncrement() throws {
