@@ -113,7 +113,7 @@ final class LR35902CPUTests: XCTestCase {
 
     func testCBRotateShiftBitResetAndSet() throws {
         var bus = makeBus(program: [0xCB, 0x00, 0xCB, 0x46, 0xCB, 0xC6, 0xCB, 0x86])
-        var cpu = makeCPU(registers: CPURegisters(b: 0x81, f: 0))
+        var cpu = makeCPU(registers: CPURegisters(f: 0, b: 0x81))
 
         XCTAssertEqual(try cpu.step(bus: &bus), 2)
         XCTAssertEqual(cpu.registers.b, 0x03)
@@ -211,7 +211,7 @@ final class LR35902CPUTests: XCTestCase {
         for value in 0...255 {
             let opcode = UInt8(value)
             var bus = makeBus(program: [opcode, 0, 0])
-            var cpu = makeCPU(registers: CPURegisters(sp: 0xD000, pc: 0x0100, hl: 0xC000))
+            var cpu = makeCPU(registers: CPURegisters(h: 0xC0, l: 0x00, sp: 0xD000, pc: 0x0100))
             if illegal.contains(opcode) {
                 XCTAssertThrowsError(try cpu.step(bus: &bus), "Expected illegal opcode \(value)")
             } else {
@@ -219,7 +219,7 @@ final class LR35902CPUTests: XCTestCase {
             }
 
             var cbBus = makeBus(program: [0xCB, opcode])
-            var cbCPU = makeCPU(registers: CPURegisters(sp: 0xD000, pc: 0x0100, hl: 0xC000))
+            var cbCPU = makeCPU(registers: CPURegisters(h: 0xC0, l: 0x00, sp: 0xD000, pc: 0x0100))
             XCTAssertNoThrow(try cbCPU.step(bus: &cbBus), "CB opcode \(value) should decode")
         }
     }
