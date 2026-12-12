@@ -37,12 +37,23 @@ jobs:
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             build
+      - name: Ensure an iOS Simulator runtime is available
+        run: |
+          if ! xcrun simctl list devices available | grep -q 'iPhone'; then
+            xcodebuild -downloadPlatform iOS
+          fi
+          xcrun simctl list devices available
       - name: Run ZBoy unit tests
         run: |
+          DEVICE_ID="$(xcrun simctl list devices available --json | python3 -c 'import json,sys; data=json.load(sys.stdin); devices=[d for group in data["devices"].values() for d in group if d.get("isAvailable") and d["name"].startswith("iPhone")]; print(devices[0]["udid"] if devices else "")')"
+          if [ -z "$DEVICE_ID" ]; then
+            echo "No available iPhone Simulator destination was found."
+            exit 1
+          fi
           xcodebuild \
             -project ZBoy.xcodeproj \
             -scheme ZBoy \
-            -destination 'platform=iOS Simulator,name=iPhone 16' \
+            -destination "platform=iOS Simulator,id=$DEVICE_ID" \
             -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             test
