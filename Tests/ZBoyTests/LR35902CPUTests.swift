@@ -534,6 +534,176 @@ final class LR35902CPUTests: XCTestCase {
         )
     }
 
+    func testAbsoluteSPStoreAndIndirectHLControlTransfers() throws {
+        var bus = makeBus(program: [
+            0x08, 0x00, 0xC0,
+            0xF9,
+            0xE9
+        ])
+        var cpu = makeCPU(
+            registers: CPURegisters(
+                h: 0xC1,
+                l: 0x23,
+                sp: 0xBEEF
+            )
+        )
+        XCTAssertEqual(try cpu.step(bus: &bus), 5)
+        XCTAssertEqual(bus.readWord(at: 0xC000), 0xBEEF)
+        XCTAssertEqual(cpu.registers.pc, 0x0103)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.sp, 0xC123)
+        XCTAssertEqual(cpu.registers.pc, 0x0104)
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertEqual(cpu.registers.pc, 0xC123)
+    }
+
+    func testPushAndPopAllRegisterPairs() throws {
+        var bus = makeBus(program: [
+            0xC5, 0xC1,
+            0xD5, 0xD1,
+            0xE5, 0xE1,
+            0xF5, 0xF1
+        ])
+        var cpu = makeCPU(
+            registers: CPURegisters(
+                a: 0xDE,
+                f: 0xB0,
+                b: 0x12,
+                c: 0x34,
+                d: 0x56,
+                e: 0x78,
+                h: 0x9A,
+                l: 0xBC,
+                sp: 0xD000
+            )
+        )
+        let expectedPairs: [(UInt16, String)] = [
+            (0x1234, "BC"),
+            (0x5678, "DE"),
+            (0x9ABC, "HL"),
+            (0xDEB0, "AF")
+        ]
+        for (expectedValue, name) in expectedPairs {
+            let pushCycles = try cpu.step(bus: &bus)
+            XCTAssertEqual(pushCycles, 4, "\(name): PUSH cycles")
+            XCTAssertEqual(cpu.registers.sp, 0xCFFE)
+            XCTAssertEqual(
+                bus.readWord(at: 0xCFFE),
+                expectedValue,
+                "\(name): value written to stack"
+            )
+            let popCycles = try cpu.step(bus: &bus)
+            XCTAssertEqual(popCycles, 3, "\(name): POP cycles")
+            XCTAssertEqual(cpu.registers.sp, 0xD000)
+            switch name {
+            case "BC":
+                XCTAssertEqual(cpu.registers.bc, expectedValue)
+            case "DE":
+                XCTAssertEqual(cpu.registers.de, expectedValue)
+            case "HL":
+                XCTAssertEqual(cpu.registers.hl, expectedValue)
+            case "AF":
+                XCTAssertEqual(cpu.registers.af, expectedValue)
+            default:
+                XCTFail("Unexpected register pair")
+            }
+        }
+        var afBus = makeBus(program: [0xF1])
+        afBus.writeWord(0xDEBF, at: 0xC000)
+        var afCPU = makeCPU(
+            registers: CPURegisters(sp: 0xC000)
+        )
+        XCTAssertEqual(try afCPU.step(bus: &afBus), 3)
+        XCTAssertEqual(afCPU.registers.a, 0xDE)
+        XCTAssertEqual(afCPU.registers.f, 0xB0)
+        XCTAssertEqual(afCPU.registers.sp, 0xC002)
+    }
+
+    func testConditionalJumpCallAndReturnOutcomes() throws {
+        let jumpCases: [
+            (name: String, opcode: UInt8, flags: UInt8, taken: Bool)
+        ] = [
+            ("JP NZ taken", 0xC2, 0x00, true),
+            ("JP NZ not taken", 0xC2, 0x80, false),
+            ("JP Z taken", 0xCA, 0x80, true),
+            ("JP Z not taken", 0xCA, 0x00, false),
+            ("JP NC taken", 0xD2, 0x00, true),
+            ("JP NC not taken", 0xD2, 0x10, false),
+            ("JP C taken", 0xDA, 0x10, true),
+            ("JP C not taken", 0xDA, 0x00, false)
+        ]
+        for test in jumpCases {
+            var bus = makeBus(program: [test.opcode, 0x34, 0x12])
+            var cpu = makeCPU(registers: CPURegisters(f: test.flags))
+            let cycles = try cpu.step(bus: &bus)
+            XCTAssertEqual(cycles, test.taken ? 4 : 3, test.name)
+            XCTAssertEqual(
+                cpu.registers.pc,
+                test.taken ? 0x1234 : 0x0103,
+                test.name
+            )
+        }
+        let callCases: [
+            (name: String, opcode: UInt8, flags: UInt8, taken: Bool)
+        ] = [
+            ("CALL NZ taken", 0xC4, 0x00, true),
+            ("CALL NZ not taken", 0xC4, 0x80, false),
+            ("CALL Z taken", 0xCC, 0x80, true),
+            ("CALL Z not taken", 0xCC, 0x00, false),
+            ("CALL NC taken", 0xD4, 0x00, true),
+            ("CALL NC not taken", 0xD4, 0x10, false),
+            ("CALL C taken", 0xDC, 0x10, true),
+            ("CALL C not taken", 0xDC, 0x00, false)
+        ]
+        for test in callCases {
+            var bus = makeBus(program: [test.opcode, 0x34, 0x12])
+            var cpu = makeCPU(
+                registers: CPURegisters(f: test.flags, sp: 0xD000)
+            )
+            let cycles = try cpu.step(bus: &bus)
+            XCTAssertEqual(cycles, test.taken ? 6 : 3, test.name)
+            if test.taken {
+                XCTAssertEqual(cpu.registers.pc, 0x1234, test.name)
+                XCTAssertEqual(cpu.registers.sp, 0xCFFE, test.name)
+                XCTAssertEqual(bus.readWord(at: 0xCFFE), 0x0103, test.name)
+            } else {
+                XCTAssertEqual(cpu.registers.pc, 0x0103, test.name)
+                XCTAssertEqual(cpu.registers.sp, 0xD000, test.name)
+            }
+        }
+        let returnCases: [
+            (name: String, opcode: UInt8, flags: UInt8, taken: Bool)
+        ] = [
+            ("RET NZ taken", 0xC0, 0x00, true),
+            ("RET NZ not taken", 0xC0, 0x80, false),
+            ("RET Z taken", 0xC8, 0x80, true),
+            ("RET Z not taken", 0xC8, 0x00, false),
+            ("RET NC taken", 0xD0, 0x00, true),
+            ("RET NC not taken", 0xD0, 0x10, false),
+            ("RET C taken", 0xD8, 0x10, true),
+            ("RET C not taken", 0xD8, 0x00, false)
+        ]
+        for test in returnCases {
+            var bus = makeBus(program: [test.opcode])
+            bus.writeWord(0x4567, at: 0xC000)
+            var cpu = makeCPU(
+                registers: CPURegisters(f: test.flags, sp: 0xC000)
+            )
+            let cycles = try cpu.step(bus: &bus)
+            XCTAssertEqual(cycles, test.taken ? 5 : 2, test.name)
+            XCTAssertEqual(
+                cpu.registers.pc,
+                test.taken ? 0x4567 : 0x0101,
+                test.name
+            )
+            XCTAssertEqual(
+                cpu.registers.sp,
+                test.taken ? 0xC002 : 0xC000,
+                test.name
+            )
+        }
+    }
+
     private func makeCPU(registers: CPURegisters = CPURegisters()) -> LR35902CPU {
         LR35902CPU(registers: registers)
     }
