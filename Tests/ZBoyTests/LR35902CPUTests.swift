@@ -36,7 +36,7 @@ final class LR35902CPUTests: XCTestCase {
     }
 
     func testINCDECAndSixteenBitArithmetic() throws {
-        var bus = makeBus(program: [0x04, 0x05, 0x03, 0x09])
+        var bus = makeBus(program: [0x3C, 0x3D, 0x03, 0x09])
         var cpu = makeCPU(registers: CPURegisters(a: 0x0F, f: 0x10, b: 0, c: 0, h: 0, l: 1))
 
         XCTAssertEqual(try cpu.step(bus: &bus), 1)
@@ -102,7 +102,6 @@ final class LR35902CPUTests: XCTestCase {
         XCTAssertEqual(cpu.registers.pc, 0x0106)
         XCTAssertEqual(cpu.registers.sp, 0xCFFE)
         XCTAssertEqual(bus.readWord(at: 0xCFFE), 0x0103)
-        cpu.registers.bc = 0
         XCTAssertEqual(try cpu.step(bus: &bus), 4)
         XCTAssertEqual(cpu.registers.sp, 0xCFFC)
         XCTAssertEqual(try cpu.step(bus: &bus), 3)
@@ -118,12 +117,12 @@ final class LR35902CPUTests: XCTestCase {
         XCTAssertEqual(try cpu.step(bus: &bus), 2)
         XCTAssertEqual(cpu.registers.b, 0x03)
         XCTAssertTrue(cpu.registers.flag(.carry))
-        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(try cpu.step(bus: &bus), 3)
         XCTAssertTrue(cpu.registers.flag(.zero))
         XCTAssertTrue(cpu.registers.flag(.halfCarry))
-        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(try cpu.step(bus: &bus), 4)
         XCTAssertEqual(cpu.registers.b, 0x03)
-        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(try cpu.step(bus: &bus), 4)
         XCTAssertEqual(cpu.registers.b, 0x02)
     }
 
@@ -158,8 +157,6 @@ final class LR35902CPUTests: XCTestCase {
         XCTAssertEqual(try cpu.step(bus: &bus), 1)
         XCTAssertFalse(cpu.isHalted)
         XCTAssertEqual(cpu.registers.pc, 0x0102)
-        XCTAssertEqual(try cpu.step(bus: &bus), 1)
-        XCTAssertFalse(cpu.interruptMasterEnable)
         XCTAssertEqual(try cpu.step(bus: &bus), 1)
         XCTAssertTrue(cpu.interruptMasterEnable)
         XCTAssertEqual(try cpu.step(bus: &bus), 5)

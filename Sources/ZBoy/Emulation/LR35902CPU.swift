@@ -444,7 +444,7 @@ struct LR35902CPU {
         let oldSP = registers.sp
         let signedOffset = Int16(Int8(bitPattern: rawOffset))
         let result = UInt16(truncatingIfNeeded: Int32(oldSP) + Int32(signedOffset))
-        let xor = oldSP ^ UInt16(rawOffset) ^ result
+        let xor = oldSP ^ UInt16(bitPattern: signedOffset) ^ result
         registers.setFlags(
             zero: false,
             subtract: false,

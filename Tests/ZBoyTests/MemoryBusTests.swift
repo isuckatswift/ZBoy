@@ -59,14 +59,15 @@ final class MemoryBusTests: XCTestCase {
     }
 
     func testWordOperationsAreLittleEndianAndWrapAtAddressBoundary() {
-        var bus = MemoryBus()
+        var rom = Data(repeating: 0, count: 0x8000)
+        rom[0] = 0x56
+        var bus = MemoryBus(rom: rom)
         bus.writeWord(0x1234, at: 0xC000)
         XCTAssertEqual(bus.readByte(at: 0xC000), 0x34)
         XCTAssertEqual(bus.readByte(at: 0xC001), 0x12)
         XCTAssertEqual(bus.readWord(at: 0xC000), 0x1234)
 
         bus.writeByte(0x78, at: 0xFFFF)
-        bus.writeByte(0x56, at: 0x0000)
         XCTAssertEqual(bus.readWord(at: 0xFFFF), 0x5678)
     }
 }
