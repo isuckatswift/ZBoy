@@ -1,0 +1,238 @@
+import XCTest
+@testable import ZBoy
+
+final class LR35902CPUTests: XCTestCase {
+    func testNOPImmediateLoadsAndRegisterTransfers() throws {
+        var bus = makeBus(program: [0x00, 0x3E, 0x42, 0x47, 0x78])
+        var cpu = makeCPU()
+
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertEqual(cpu.registers.pc, 0x0101)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.a, 0x42)
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertEqual(cpu.registers.b, 0x42)
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertEqual(cpu.registers.a, 0x42)
+    }
+
+    func testArithmeticFlagsAndMemoryOperand() throws {
+        var bus = makeBus(program: [0xC6, 0x0F, 0xCE, 0x01, 0xD6, 0x10, 0x86])
+        var cpu = makeCPU(registers: CPURegisters(a: 0x01, f: 0, h: 0xC0, l: 0x00))
+
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.a, 0x10)
+        XCTAssertTrue(cpu.registers.flag(.halfCarry))
+        XCTAssertFalse(cpu.registers.flag(.carry))
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.a, 0x11)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.a, 0x01)
+        XCTAssertTrue(cpu.registers.flag(.subtract))
+        bus.writeByte(0xFF, at: 0xC000)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.a, 0x00)
+        XCTAssertTrue(cpu.registers.flag(.zero))
+    }
+
+    func testINCDECAndSixteenBitArithmetic() throws {
+        var bus = makeBus(program: [0x04, 0x05, 0x03, 0x09])
+        var cpu = makeCPU(registers: CPURegisters(a: 0x0F, f: 0x10, b: 0, c: 0, h: 0, l: 1))
+
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertEqual(cpu.registers.a, 0x10)
+        XCTAssertTrue(cpu.registers.flag(.halfCarry))
+        XCTAssertTrue(cpu.registers.flag(.carry))
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertEqual(cpu.registers.a, 0x0F)
+        XCTAssertEqual(cpu.registers.bc, 1)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.bc, 2)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.hl, 3)
+    }
+
+    func testLogicalAndCompareInstructions() throws {
+        var bus = makeBus(program: [0xE6, 0x0F, 0xEE, 0x03, 0xF6, 0x10, 0xFE, 0x10])
+        var cpu = makeCPU(registers: CPURegisters(a: 0xF3, f: 0))
+
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.a, 3)
+        XCTAssertTrue(cpu.registers.flag(.halfCarry))
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.a, 0)
+        XCTAssertTrue(cpu.registers.flag(.zero))
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.a, 0x10)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.a, 0x10)
+        XCTAssertTrue(cpu.registers.flag(.zero))
+        XCTAssertTrue(cpu.registers.flag(.subtract))
+    }
+
+    func testConditionalBranchTakenAndNotTakenCycleCounts() throws {
+        var bus = makeBus(program: [0x20, 0x02, 0x00, 0x00, 0x28, 0x02])
+        var cpu = makeCPU(registers: CPURegisters(f: 0))
+
+        XCTAssertEqual(try cpu.step(bus: &bus), 3)
+        XCTAssertEqual(cpu.registers.pc, 0x0104)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.pc, 0x0106)
+    }
+
+    func testSignedRelativeJumpAndSignedStackOffsetFlags() throws {
+        var bus = makeBus(program: [0x18, 0xFE, 0xE8, 0xFF])
+        var cpu = makeCPU(registers: CPURegisters(sp: 0x0001))
+        XCTAssertEqual(try cpu.step(bus: &bus), 3)
+        XCTAssertEqual(cpu.registers.pc, 0x0100)
+        cpu.registers.pc = 0x0102
+        XCTAssertEqual(try cpu.step(bus: &bus), 4)
+        XCTAssertEqual(cpu.registers.sp, 0x0000)
+        XCTAssertFalse(cpu.registers.flag(.zero))
+        XCTAssertFalse(cpu.registers.flag(.subtract))
+        XCTAssertTrue(cpu.registers.flag(.halfCarry))
+        XCTAssertTrue(cpu.registers.flag(.carry))
+    }
+
+    func testCallReturnPushAndPop() throws {
+        var bus = makeBus(program: [0xCD, 0x06, 0x01, 0x00, 0x00, 0x00, 0xC5, 0xC1, 0xC9])
+        var cpu = makeCPU(registers: CPURegisters(b: 0x12, c: 0x34, sp: 0xD000, pc: 0x0100))
+
+        XCTAssertEqual(try cpu.step(bus: &bus), 6)
+        XCTAssertEqual(cpu.registers.pc, 0x0106)
+        XCTAssertEqual(cpu.registers.sp, 0xCFFE)
+        XCTAssertEqual(bus.readWord(at: 0xCFFE), 0x0103)
+        cpu.registers.bc = 0
+        XCTAssertEqual(try cpu.step(bus: &bus), 4)
+        XCTAssertEqual(cpu.registers.sp, 0xCFFC)
+        XCTAssertEqual(try cpu.step(bus: &bus), 3)
+        XCTAssertEqual(cpu.registers.bc, 0x1234)
+        XCTAssertEqual(try cpu.step(bus: &bus), 4)
+        XCTAssertEqual(cpu.registers.pc, 0x0103)
+    }
+
+    func testCBRotateShiftBitResetAndSet() throws {
+        var bus = makeBus(program: [0xCB, 0x00, 0xCB, 0x46, 0xCB, 0xC6, 0xCB, 0x86])
+        var cpu = makeCPU(registers: CPURegisters(b: 0x81, f: 0))
+
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.b, 0x03)
+        XCTAssertTrue(cpu.registers.flag(.carry))
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertTrue(cpu.registers.flag(.zero))
+        XCTAssertTrue(cpu.registers.flag(.halfCarry))
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.b, 0x03)
+        XCTAssertEqual(try cpu.step(bus: &bus), 2)
+        XCTAssertEqual(cpu.registers.b, 0x02)
+    }
+
+    func testDecimalAdjustComplementAndCarryControl() throws {
+        var bus = makeBus(program: [0x27, 0x2F, 0x37, 0x3F])
+        var cpu = makeCPU(registers: CPURegisters(a: 0x0A, f: 0))
+
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertEqual(cpu.registers.a, 0x10)
+        cpu.registers.a = 0x55
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertEqual(cpu.registers.a, 0xAA)
+        XCTAssertTrue(cpu.registers.flag(.subtract))
+        XCTAssertTrue(cpu.registers.flag(.halfCarry))
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertTrue(cpu.registers.flag(.carry))
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertFalse(cpu.registers.flag(.carry))
+    }
+
+    func testHALTAndInterruptEnableDelay() throws {
+        var bus = makeBus(program: [0x76, 0xFB, 0x00, 0xF3])
+        var cpu = makeCPU()
+
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertTrue(cpu.isHalted)
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertEqual(cpu.registers.pc, 0x0101)
+
+        bus.writeByte(1, at: 0xFFFF)
+        bus.writeByte(1, at: 0xFF0F)
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertFalse(cpu.isHalted)
+        XCTAssertEqual(cpu.registers.pc, 0x0102)
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertFalse(cpu.interruptMasterEnable)
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertTrue(cpu.interruptMasterEnable)
+        XCTAssertEqual(try cpu.step(bus: &bus), 5)
+        XCTAssertEqual(cpu.registers.pc, 0x0040)
+        XCTAssertFalse(cpu.interruptMasterEnable)
+    }
+
+    func testHaltBugSuppressesOnlyTheNextOpcodeFetchIncrement() throws {
+        var bus = makeBus(program: [0x76, 0x04, 0x00])
+        bus.writeByte(1, at: 0xFFFF)
+        bus.writeByte(1, at: 0xFF0F)
+        var cpu = makeCPU(registers: CPURegisters(b: 0))
+
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertFalse(cpu.isHalted)
+        XCTAssertEqual(cpu.registers.pc, 0x0101)
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertEqual(cpu.registers.b, 1)
+        XCTAssertEqual(cpu.registers.pc, 0x0101)
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertEqual(cpu.registers.pc, 0x0102)
+    }
+
+    func testDIAndRETI() throws {
+        var bus = makeBus(program: [0xFB, 0x00, 0xF3, 0xD9])
+        var cpu = makeCPU(registers: CPURegisters(sp: 0xD000))
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertTrue(cpu.interruptMasterEnable)
+        XCTAssertEqual(try cpu.step(bus: &bus), 1)
+        XCTAssertFalse(cpu.interruptMasterEnable)
+        bus.writeWord(0x1234, at: 0xD000)
+        cpu.registers.sp = 0xD000
+        XCTAssertEqual(try cpu.step(bus: &bus), 4)
+        XCTAssertEqual(cpu.registers.pc, 0x1234)
+        XCTAssertTrue(cpu.interruptMasterEnable)
+    }
+
+    func testIllegalOpcodeReportsOpcodeAndFetchAddress() {
+        var bus = makeBus(program: [0xD3])
+        var cpu = makeCPU()
+        XCTAssertThrowsError(try cpu.step(bus: &bus)) { error in
+            XCTAssertEqual(error as? CPUError, .unsupportedOpcode(value: 0xD3, programCounter: 0x0100))
+        }
+    }
+
+    func testAllLegalBaseOpcodesAndCBOpcodesDecode() throws {
+        let illegal: Set<UInt8> = [0xD3, 0xDB, 0xDD, 0xE3, 0xE4, 0xEB, 0xEC, 0xED, 0xF4, 0xFC, 0xFD]
+        for value in 0...255 {
+            let opcode = UInt8(value)
+            var bus = makeBus(program: [opcode, 0, 0])
+            var cpu = makeCPU(registers: CPURegisters(sp: 0xD000, pc: 0x0100, hl: 0xC000))
+            if illegal.contains(opcode) {
+                XCTAssertThrowsError(try cpu.step(bus: &bus), "Expected illegal opcode \(value)")
+            } else {
+                XCTAssertNoThrow(try cpu.step(bus: &bus), "Legal base opcode \(value) should decode")
+            }
+
+            var cbBus = makeBus(program: [0xCB, opcode])
+            var cbCPU = makeCPU(registers: CPURegisters(sp: 0xD000, pc: 0x0100, hl: 0xC000))
+            XCTAssertNoThrow(try cbCPU.step(bus: &cbBus), "CB opcode \(value) should decode")
+        }
+    }
+
+    private func makeCPU(registers: CPURegisters = CPURegisters()) -> LR35902CPU {
+        LR35902CPU(registers: registers)
+    }
+
+    private func makeBus(program: [UInt8]) -> MemoryBus {
+        var rom = Data(repeating: 0, count: 0x8000)
+        for (index, byte) in program.enumerated() {
+            rom[0x0100 + index] = byte
+        }
+        return MemoryBus(rom: rom)
+    }
+}
