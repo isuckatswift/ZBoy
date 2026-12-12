@@ -365,8 +365,8 @@ final class LR35902CPUTests: XCTestCase {
             var bus = makeBus(program: [0xCB, test.opcode])
             var cpu = makeCPU(
                 registers: CPURegisters(
-                    b: test.initialB,
-                    f: test.initialFlags
+                    f: test.initialFlags,
+                    b: test.initialB
                 )
             )
             XCTAssertEqual(
