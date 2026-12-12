@@ -527,7 +527,11 @@ final class LR35902CPUTests: XCTestCase {
         XCTAssertEqual(cpu.registers.a, 0xA5)
         XCTAssertEqual(try cpu.step(bus: &bus), 4)
         XCTAssertEqual(cpu.registers.a, 0x3C)
-        XCTAssertEqual(cpu.registers.pc, 0x010B)
+        XCTAssertEqual(
+            cpu.registers.pc,
+            0x010C,
+            "Program counter should advance past all 12 instruction bytes"
+        )
     }
 
     private func makeCPU(registers: CPURegisters = CPURegisters()) -> LR35902CPU {
